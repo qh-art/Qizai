@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+# Rebuild the user-customized Qizai 13.14 from the pinned upstream v0.6.63 tag.
+# This builder regenerates clean, machine-readable QR images from the original
+# payment payloads. It does NOT reproduce the avatars around the uploaded QR codes.
+from pathlib import Path
+import sys, re, io, shutil
+from PIL import Image, ImageDraw
+import qrcode
+
+SRC=Path(sys.argv[1]).resolve()
+if 'version = "0.6.63"' not in (SRC/'Cargo.toml').read_text(encoding='utf-8-sig'):
+    raise SystemExit('Expected upstream Daozai source v0.6.63')
+
+def edit(rel, fn):
+    p=SRC/rel
+    old=p.read_text(encoding='utf-8-sig')
+    new=fn(old)
+    if old==new: print('UNCHANGED',rel)
+    else:
+        p.write_text(new,encoding='utf-8')
+        print('PATCHED',rel)
+
+def replace_once(s, before, after):
+    if before not in s: raise RuntimeError('Expected source text missing: '+before[:100])
+    return s.replace(before,after)
+
+# Preserve Rust library/crate identifiers: they are imported throughout the project.
+def branding(s):
+    return s.replace('岛仔','七仔').replace('Daozai','Qizai')
+
+def extras(s):
+    for before in [
+       '        self.updates.poll(ctx);\n',
+       '        self.updates.dialog_ui(ctx);\n',
+       '                                ui.vertical(|ui|self.updates.ui(ui));\n',
+       '                                ui.label(egui::RichText::new("设备图标：Solar Icons · 480 Design").size(11.0).color(settings_color(ctx,Color32::from_gray(150),Color32::from_gray(105))));\n',
+       '                                ui.hyperlink_to("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");\n'
+    ]: s=replace_once(s,before,'')
+    s=replace_once(s,'format!("版本 {}",env!("CARGO_PKG_VERSION"))','"版本 13.14"')
+    s=replace_once(s,'小唐维护 · 岛仔陪伴','契仔维护 · 七仔陪伴')
+    s=replace_once(s,'请小唐喝杯咖啡','请契仔喝杯咖啡')
+    s=replace_once(s,'你的支持，陪小唐把它慢慢做好。','你的支持，陪契仔把它慢慢做好。')
+    s=replace_once(s,'support-wechat-original.jpg','support-wechat-original.png')
+    s=replace_once(s,'[330.0,370.0,600.0]','[0.0,0.0,644.0]')
+    s=replace_once(s,'[200.0,660.0,860.0]','[0.0,0.0,797.0]')
+    s=replace_once(s,'let pixels=((180.0*ctx.pixels_per_point()).ceil() as u32).clamp(180,600);','let pixels=((220.0*ctx.pixels_per_point()).ceil() as u32).clamp(220,600);')
+    s=replace_once(s,'let side=ui.available_width().min(180.0);','let side=ui.available_width().min(220.0);')
+    return branding(s)
+
+DISABLED_UPDATES = r'''//! Qizai 13.14: update polling, notifications, downloads and installation removed.
+#[derive(Default)]
+pub(crate) struct State;
+
+#[cfg(windows)]
+pub fn record_install_size() {
+    use std::path::PathBuf;
+    use windows::{core::w, Win32::System::Registry::{RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_DWORD, RRF_RT_REG_SZ}};
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Qizai");
+    let Some(dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from)) else { return };
+    let mut buffer = [0u16; 1024];
+    let mut size = (buffer.len() * 2) as u32;
+    if unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("InstallLocation"), RRF_RT_REG_SZ, None, Some(buffer.as_mut_ptr().cast()), Some(&mut size)) }.is_err() { return; }
+    let location = String::from_utf16_lossy(&buffer[..buffer.iter().position(|c| *c == 0).unwrap_or(0)]);
+    let same = |a: &std::path::Path, b: &std::path::Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    if location.trim().is_empty() || !same(std::path::Path::new(location.trim()), &dir) { return; }
+    let bytes: u64 = ["Qizai.exe", "Uninstall.exe", "LICENSE", "THIRD_PARTY_NOTICES.txt"].iter()
+        .filter_map(|name| std::fs::metadata(dir.join(name)).ok()).filter(|meta| meta.is_file()).map(|meta| meta.len()).sum();
+    let kb = bytes.div_ceil(1024).min(u64::from(u32::MAX)) as u32;
+    if kb == 0 { return; }
+    let _ = unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key, w!("EstimatedSize"), REG_DWORD.0, Some((&kb as *const u32).cast()), 4) };
+}
+'''
+
+for p in sorted((SRC/'src').rglob('*.rs')):
+    rel=p.relative_to(SRC)
+    if p.name=='updates.rs': edit(rel,lambda s:DISABLED_UPDATES)
+    elif p.name=='extras.rs': edit(rel,extras)
+    elif p.name=='tray.rs': edit(rel,lambda s:branding(s).replace('env!("CARGO_PKG_VERSION")','"13.14"'))
+    elif p.name=='model.rs': edit(rel,lambda s:branding(s).replace('DAOZAI_DATA_DIR','QIZAI_DATA_DIR'))
+    else: edit(rel,branding)
+
+edit('Cargo.toml',lambda s:replace_once(s,'version = "0.6.63"','version = "13.14.0"').replace('岛仔：','七仔：'))
+def app_rc(s):
+    s=branding(s).replace('daozai.exe','Qizai.exe')
+    return replace_once(replace_once(s,'FILEVERSION 0,6,63,0','FILEVERSION 13,14,0,0'),'PRODUCTVERSION 0,6,63,0','PRODUCTVERSION 13,14,0,0').replace('"0.6.63"','"13.14"')
+edit('app.rc',app_rc)
+
+def installer(s):
+    s=branding(s)
+    s=s.replace('daozai.exe','Qizai.exe').replace('daozai-previous.exe','Qizai-previous.exe')
+    s=replace_once(s,'VIProductVersion "${APP_VERSION}.0"','VIProductVersion "13.14.0.0"')
+    s=s.replace('"${APP_VERSION}"','"13.14"').replace('v${APP_VERSION}','v13.14')
+    return s
+edit('installer/setup.nsi',installer)
+
+for name in ['install.ps1','uninstall.ps1']:
+    p=SRC/'installer'/name
+    if p.exists(): edit('installer/'+name,lambda s:branding(s).replace('daozai.exe','Qizai.exe').replace('daozai-previous.exe','Qizai-previous.exe'))
+(SRC/'installer/update.ps1').write_text('throw "Qizai 13.14 does not support online updates."\n',encoding='utf-8')
+
+# Generate the requested minimal black-square logo and Windows icon.
+logo=Image.new('RGB',(512,512),'#000000')
+d=ImageDraw.Draw(logo)
+for x in [152,306]:
+    d.rounded_rectangle((x,194,x+54,318),radius=27,fill='white')
+logo.save(SRC/'assets/daozai-logo.png')
+logo.save(SRC/'assets/daozai.ico',format='ICO',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
+
+# The QR payloads below were decoded directly from the supplied user images.
+# Keep these values in this PRIVATE repo. Print neither QR payload in CI logs.
+codes=[
+ ('https://qr.alipay.com/fkx10029r55z6xgo1stg5a2','support-alipay-original.jpg',797),
+ ('wxp://f2f0cqRfGkfnrndk8NvfCO0nPk4ULRCq4QBbp--fEH_c','support-wechat-original.png',644)
+]
+support=SRC/'assets/support'
+for payload,filename,size in codes:
+    qr=qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_H,box_size=12,border=4)
+    qr.add_data(payload); qr.make(fit=True)
+    im=qr.make_image(fill_color='black',back_color='white').convert('RGB').resize((size,size),Image.Resampling.NEAREST)
+    im.save(support/filename,quality=98 if filename.endswith('.jpg') else None)
+assert 'ureq' not in (SRC/'src/updates.rs').read_text()
+assert '检查更新' not in (SRC/'src/extras.rs').read_text()
+assert (SRC/'THIRD_PARTY_NOTICES.txt').is_file()
+print('Qizai 13.14 patch complete; update code removed; QR images generated.')
