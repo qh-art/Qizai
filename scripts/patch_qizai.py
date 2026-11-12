@@ -99,6 +99,24 @@ def installer(s):
     return s
 edit('installer/setup.nsi',installer)
 
+# Enforce NSIS Unicode source encoding and publisher metadata after all text replacements.
+nsis_path=SRC/'installer/setup.nsi'
+nsis_text=nsis_path.read_text(encoding='utf-8-sig')
+if 'VIAddVersionKey /LANG=2052 "CompanyName"' not in nsis_text:
+    marker='VIAddVersionKey /LANG=2052 "FileVersion" "13.14"'
+    if marker not in nsis_text:
+        raise RuntimeError('Cannot locate NSIS FileVersion metadata line')
+    nsis_text=nsis_text.replace(marker, marker+'\\nVIAddVersionKey /LANG=2052 "CompanyName" "个人"', 1)
+publisher_line='WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "个人"'
+if publisher_line not in nsis_text:
+    import re
+    nsis_text,n=re.subn(r'WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "[^"]*"', publisher_line, nsis_text, count=1)
+    if n != 1:
+        raise RuntimeError('Cannot locate NSIS uninstall Publisher registry value')
+nsis_path.write_bytes(bytes([239,187,191])+nsis_text.encode('utf-8'))
+print('NSIS encoding: UTF-8 BOM; Publisher: 个人; CompanyName: 个人')
+
+
 for name in ['install.ps1','uninstall.ps1']:
     p=SRC/'installer'/name
     if p.exists(): edit('installer/'+name,lambda s:branding(s).replace('daozai.exe','Qizai.exe').replace('daozai-previous.exe','Qizai-previous.exe'))
@@ -131,8 +149,8 @@ nsis_bytes=(SRC/'installer/setup.nsi').read_bytes()
 if not nsis_bytes.startswith(bytes([239,187,191])):
     raise RuntimeError('NSIS installer script is missing UTF-8 BOM')
 nsis_text=nsis_bytes.decode('utf-8-sig')
-if '"Publisher" "个人"' not in nsis_text:
+if 'WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "个人"' not in nsis_text:
     raise RuntimeError('NSIS Publisher registry value is not Personal')
-if 'CompanyName", "个人"' not in nsis_text:
+if 'VIAddVersionKey /LANG=2052 "CompanyName" "个人"' not in nsis_text:
     raise RuntimeError('NSIS CompanyName version resource is not Personal')
 print('Qizai 13.14 patch complete; UTF-8 NSIS and Personal publisher verified.')
