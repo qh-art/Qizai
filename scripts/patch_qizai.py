@@ -58,7 +58,7 @@ def extras(s):
 }''','''fn support_code_image(bytes:&[u8],crop:[f32;3],pixels:u32)->egui::ColorImage {
     let side_px=pixels.max(1) as usize;
     let fallback=||{
-        let mut image=egui::ColorImage::new([side_px,side_px],vec![Color32::from_gray(245);side_px*side_px]);
+        let mut image=egui::ColorImage::new([side_px,side_px],Color32::from_gray(245));
         for i in 0..side_px {
             image.pixels[i*side_px+i]=Color32::from_rgb(210,65,65);
             image.pixels[i*side_px+(side_px-1-i)]=Color32::from_rgb(210,65,65);
