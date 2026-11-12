@@ -3,7 +3,7 @@
 # This builder regenerates clean, machine-readable QR images from the original
 # payment payloads. It does NOT reproduce the avatars around the uploaded QR codes.
 from pathlib import Path
-import sys, re, io, shutil
+import sys, re, io, shutil, base64
 from PIL import Image, ImageDraw
 import qrcode
 
@@ -46,6 +46,11 @@ def extras(s):
     s=replace_once(s,'[330.0,370.0,600.0]','[0.0,0.0,644.0]')
     s=replace_once(s,'[200.0,660.0,860.0]','[0.0,0.0,797.0]')
     s=replace_once(s,'let pixels=((180.0*ctx.pixels_per_point()).ceil() as u32).clamp(180,600);','let pixels=((220.0*ctx.pixels_per_point()).ceil() as u32).clamp(220,600);')
+    s=s.replace('support-wechat-original.jpg','qizai-wechat-qr.png').replace('support-alipay-original.jpg','qizai-alipay-qr.png')
+    s=s.replace('[330.0,370.0,600.0]','[0.0,0.0,600.0]').replace('[200.0,660.0,860.0]','[0.0,0.0,600.0]')
+    s=s.replace('let side=ui.available_width().min(180.0);','let side=ui.available_width().min(220.0);')
+    s=s.replace('include_bytes!("../assets/support/support-wechat-original.jpg").as_slice(),[330.0,370.0,600.0]','include_bytes!("../assets/support/qizai-wechat-qr.png").as_slice(),[0.0,0.0,600.0]')
+    s=s.replace('include_bytes!("../assets/support/support-alipay-original.jpg").as_slice(),[200.0,660.0,860.0]','include_bytes!("../assets/support/qizai-alipay-qr.png").as_slice(),[0.0,0.0,600.0]')
     s=replace_once(s,'let side=ui.available_width().min(180.0);','let side=ui.available_width().min(220.0);')
     return branding(s)
 
@@ -127,21 +132,28 @@ logo=Image.new('RGB',(512,512),'#000000')
 d=ImageDraw.Draw(logo)
 for x in [152,306]:
     d.rounded_rectangle((x,194,x+54,318),radius=27,fill='white')
-logo.save(SRC/'assets/daozai-logo.png')
-logo.save(SRC/'assets/daozai.ico',format='ICO',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
+# Transparent canvas with a rounded black tile; preserve the two white capsule eyes.
+rounded=Image.new('RGBA',(512,512),(0,0,0,0))
+rd=ImageDraw.Draw(rounded)
+rd.rounded_rectangle((8,8,504,504),radius=112,fill=(0,0,0,255))
+for x in [152,306]:
+    rd.rounded_rectangle((x,194,x+54,318),radius=27,fill=(255,255,255,255))
+rounded.save(SRC/'assets/daozai-logo.png')
+rounded.save(SRC/'assets/daozai.ico',format='ICO',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
 
-# The QR payloads below were decoded directly from the supplied user images.
-# Keep these values in this PRIVATE repo. Print neither QR payload in CI logs.
-codes=[
- ('https://qr.alipay.com/fkx10029r55z6xgo1stg5a2','support-alipay-original.jpg',797),
- ('wxp://f2f0cqRfGkfnrndk8NvfCO0nPk4ULRCq4QBbp--fEH_c','support-wechat-original.png',644)
-]
+# Restore optimized user-approved QR PNG resources from private base64 assets.
 support=SRC/'assets/support'
-for payload,filename,size in codes:
-    qr=qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_H,box_size=12,border=4)
-    qr.add_data(payload); qr.make(fit=True)
-    im=qr.make_image(fill_color='black',back_color='white').convert('RGB').resize((size,size),Image.Resampling.NEAREST)
-    im.save(support/filename,quality=98 if filename.endswith('.jpg') else None)
+for source_name,target_name in [
+    ('qizai-wechat-qr.png.b64','qizai-wechat-qr.png'),
+    ('qizai-alipay-qr.png.b64','qizai-alipay-qr.png'),
+]:
+    encoded=(Path(sys.argv[0]).resolve().parent.parent/'assets'/'support'/source_name).read_text(encoding='ascii').strip()
+    (support/target_name).write_bytes(base64.b64decode(encoded,validate=True))
+    with Image.open(support/target_name) as im:
+        if im.size != (600,600):
+            raise RuntimeError(f'{target_name} must be 600x600')
+print('Restored optimized 600x600 WeChat and Alipay QR assets.')
+
 assert 'ureq' not in (SRC/'src/updates.rs').read_text()
 assert '检查更新' not in (SRC/'src/extras.rs').read_text()
 assert (SRC/'THIRD_PARTY_NOTICES.txt').is_file()
