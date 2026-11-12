@@ -3,7 +3,7 @@
 # This builder regenerates clean, machine-readable QR images from the original
 # payment payloads. It does NOT reproduce the avatars around the uploaded QR codes.
 from pathlib import Path
-import sys, re, io, shutil, base64
+import sys, re, io, shutil
 from PIL import Image, ImageDraw
 import qrcode
 
@@ -50,6 +50,38 @@ def extras(s):
     s=s.replace('let side=ui.available_width().min(180.0);','let side=ui.available_width().min(220.0);')
     s=s.replace('include_bytes!("../assets/support/support-wechat-original.jpg").as_slice(),[330.0,370.0,600.0]','include_bytes!("../assets/support/qizai-wechat-qr.png").as_slice(),[0.0,0.0,600.0]')
     s=s.replace('include_bytes!("../assets/support/support-alipay-original.jpg").as_slice(),[200.0,660.0,860.0]','include_bytes!("../assets/support/qizai-alipay-qr.png").as_slice(),[0.0,0.0,600.0]')
+    s=replace_once(s,'''fn support_code_image(bytes:&[u8],crop:[f32;3],pixels:u32)->egui::ColorImage {
+    let image=image::load_from_memory(bytes).expect("内置收款码图片有效");
+    let side=(crop[2] as u32).min(image.width().saturating_sub(crop[0] as u32)).min(image.height().saturating_sub(crop[1] as u32));
+    let code=image.crop_imm(crop[0] as u32,crop[1] as u32,side,side).resize_exact(pixels,pixels,image::imageops::FilterType::Lanczos3).to_rgba8();
+    egui::ColorImage::from_rgba_unmultiplied([pixels as usize,pixels as usize],code.as_raw())
+}''','''fn support_code_image(bytes:&[u8],crop:[f32;3],pixels:u32)->egui::ColorImage {
+    let side_px=pixels.max(1) as usize;
+    let fallback=||{
+        let mut image=egui::ColorImage::new([side_px,side_px],vec![Color32::from_gray(245);side_px*side_px]);
+        for i in 0..side_px {
+            image.pixels[i*side_px+i]=Color32::from_rgb(210,65,65);
+            image.pixels[i*side_px+(side_px-1-i)]=Color32::from_rgb(210,65,65);
+        }
+        image
+    };
+    let Ok(image)=image::load_from_memory(bytes) else {
+        eprintln!("Qizai: failed to decode embedded support QR image");
+        return fallback();
+    };
+    let x=crop[0].max(0.0) as u32;
+    let y=crop[1].max(0.0) as u32;
+    if x>=image.width() || y>=image.height() { return fallback(); }
+    let side=(crop[2].max(0.0) as u32).min(image.width()-x).min(image.height()-y);
+    if side==0 { return fallback(); }
+    let code=image.crop_imm(x,y,side,side).resize_exact(side_px as u32,side_px as u32,image::imageops::FilterType::Lanczos3).to_rgba8();
+    egui::ColorImage::from_rgba_unmultiplied([side_px,side_px],code.as_raw())
+}''')
+    s=replace_once(s,'''    }
+    let ctx=egui::Context::default();''','''    }
+    let fallback=support_code_image(b"not a valid PNG",[0.0,0.0,600.0],64);
+    assert_eq!(fallback.size,[64,64],"无效图片应回退而不是导致程序崩溃");
+    let ctx=egui::Context::default();''')
     return branding(s)
 
 DISABLED_UPDATES = r'''//! Qizai 13.14: update polling, notifications, downloads and installation removed.
@@ -139,18 +171,35 @@ for x in [152,306]:
 rounded.save(SRC/'assets/daozai-logo.png')
 rounded.save(SRC/'assets/daozai.ico',format='ICO',sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
 
-# Restore optimized user-approved QR PNG resources from private base64 assets.
+# Rebuild scan-safe QR PNGs from the exact payloads decoded from the user's original QR images.
+# The previous base64 PNG assets were truncated; generate complete images instead of trusting
+# a valid PNG header and dimensions alone. High error correction keeps scans reliable at UI size.
 support=SRC/'assets/support'
-for source_name,target_name in [
-    ('qizai-wechat-qr.png.b64','qizai-wechat-qr.png'),
-    ('qizai-alipay-qr.png.b64','qizai-alipay-qr.png'),
-]:
-    encoded=(Path(sys.argv[0]).resolve().parent.parent/'assets'/'support'/source_name).read_text(encoding='ascii').strip()
-    (support/target_name).write_bytes(base64.b64decode(encoded,validate=True))
-    with Image.open(support/target_name) as im:
-        if im.size != (600,600):
-            raise RuntimeError(f'{target_name} must be 600x600')
-print('Restored optimized 600x600 WeChat and Alipay QR assets.')
+QR_PAYLOADS={
+    'qizai-wechat-qr.png': 'wxp://f2f0cqRfGkfnrndk8NvfCO0nPk4ULRCq4QBbp--fEH_cR6qJ9WSHMAp_6CkWGEIVn3bb',
+    'qizai-alipay-qr.png': 'https://qr.alipay.com/fkx10029r55z6xgo1stg5a2',
+}
+for target_name,payload in QR_PAYLOADS.items():
+    qr=qrcode.QRCode(version=None,error_correction=qrcode.constants.ERROR_CORRECT_H,box_size=10,border=4)
+    qr.add_data(payload)
+    qr.make(fit=True)
+    generated=qr.make_image(fill_color='#000000',back_color='#FFFFFF').convert('RGB')
+    if generated.width > 600 or generated.height > 600:
+        raise RuntimeError(f'{target_name} exceeds the 600x600 canvas')
+    canvas=Image.new('RGB',(600,600),'white')
+    canvas.paste(generated,((600-generated.width)//2,(600-generated.height)//2))
+    target=support/target_name
+    canvas.save(target,format='PNG',optimize=True,compress_level=9)
+    # verify() checks the PNG structure; load() forces full pixel decompression and catches truncation.
+    with Image.open(target) as check:
+        if check.format != 'PNG' or check.size != (600,600):
+            raise RuntimeError(f'{target_name} has an unexpected image format or size')
+        check.verify()
+    with Image.open(target) as check:
+        check.load()
+        if check.size != (600,600):
+            raise RuntimeError(f'{target_name} failed full image decoding')
+print('Generated and fully decoded 600x600 WeChat and Alipay QR assets.')
 
 assert 'ureq' not in (SRC/'src/updates.rs').read_text()
 assert '检查更新' not in (SRC/'src/extras.rs').read_text()
