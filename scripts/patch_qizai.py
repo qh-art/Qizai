@@ -18,7 +18,7 @@ def edit(rel, fn):
     if old==new: print('UNCHANGED',rel)
     else:
         # NSIS source literals must be UTF-8 with BOM; otherwise the Windows runner's ACP can mojibake Chinese text.
-        output_encoding = 'utf-8-sig' if rel.as_posix() == 'installer/setup.nsi' else 'utf-8'
+        output_encoding = 'utf-8-sig' if Path(rel).as_posix() == 'installer/setup.nsi' else 'utf-8'
         p.write_text(new,encoding=output_encoding)
         print('PATCHED',rel)
 
@@ -85,7 +85,7 @@ edit('Cargo.toml',lambda s:replace_once(s,'version = "0.6.63"','version = "13.14
 def app_rc(s):
     s=branding(s).replace('daozai.exe','Qizai.exe')
     s=replace_once(replace_once(s,'FILEVERSION 0,6,63,0','FILEVERSION 13,14,0,0'),'PRODUCTVERSION 0,6,63,0','PRODUCTVERSION 13,14,0,0').replace('"0.6.63"','"13.14"')
-    s=replace_once(s,'            VALUE "FileDescription", "七仔"','            VALUE "CompanyName", "个人"\n            VALUE "FileDescription", "七仔"')
+    s=replace_once(s,'            VALUE "FileDescription", "七仔"','            VALUE "CompanyName", "qh"\n            VALUE "FileDescription", "七仔"')
     return s
 edit('app.rc',app_rc)
 
@@ -94,8 +94,8 @@ def installer(s):
     s=s.replace('daozai.exe','Qizai.exe').replace('daozai-previous.exe','Qizai-previous.exe')
     s=replace_once(s,'VIProductVersion "${APP_VERSION}.0"','VIProductVersion "13.14.0.0"')
     s=s.replace('"${APP_VERSION}"','"13.14"').replace('v${APP_VERSION}','v13.14')
-    s=replace_once(s,'VIAddVersionKey /LANG=2052 "FileVersion" "13.14"','VIAddVersionKey /LANG=2052 "FileVersion" "13.14"\nVIAddVersionKey /LANG=2052 "CompanyName" "个人"')
-    s=replace_once(s,'WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "七仔"','WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "个人"')
+    s=replace_once(s,'VIAddVersionKey /LANG=2052 "FileVersion" "13.14"','VIAddVersionKey /LANG=2052 "FileVersion" "13.14"\nVIAddVersionKey /LANG=2052 "CompanyName" "qh"')
+    s=replace_once(s,'WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "七仔"','WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "qh"')
     return s
 edit('installer/setup.nsi',installer)
 
@@ -106,15 +106,15 @@ if 'VIAddVersionKey /LANG=2052 "CompanyName"' not in nsis_text:
     marker='VIAddVersionKey /LANG=2052 "FileVersion" "13.14"'
     if marker not in nsis_text:
         raise RuntimeError('Cannot locate NSIS FileVersion metadata line')
-    nsis_text=nsis_text.replace(marker, marker+'\\nVIAddVersionKey /LANG=2052 "CompanyName" "个人"', 1)
-publisher_line='WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "个人"'
+    nsis_text=nsis_text.replace(marker, marker+'\\nVIAddVersionKey /LANG=2052 "CompanyName" "qh"', 1)
+publisher_line='WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "qh"'
 if publisher_line not in nsis_text:
     import re
     nsis_text,n=re.subn(r'WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "[^"]*"', publisher_line, nsis_text, count=1)
     if n != 1:
         raise RuntimeError('Cannot locate NSIS uninstall Publisher registry value')
 nsis_path.write_bytes(bytes([239,187,191])+nsis_text.encode('utf-8'))
-print('NSIS encoding: UTF-8 BOM; Publisher: 个人; CompanyName: 个人')
+print('NSIS encoding: UTF-8 BOM; Publisher: qh; CompanyName: qh')
 
 
 for name in ['install.ps1','uninstall.ps1']:
@@ -149,8 +149,8 @@ nsis_bytes=(SRC/'installer/setup.nsi').read_bytes()
 if not nsis_bytes.startswith(bytes([239,187,191])):
     raise RuntimeError('NSIS installer script is missing UTF-8 BOM')
 nsis_text=nsis_bytes.decode('utf-8-sig')
-if 'WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "个人"' not in nsis_text:
+if 'WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "qh"' not in nsis_text:
     raise RuntimeError('NSIS Publisher registry value is not Personal')
-if 'VIAddVersionKey /LANG=2052 "CompanyName" "个人"' not in nsis_text:
+if 'VIAddVersionKey /LANG=2052 "CompanyName" "qh"' not in nsis_text:
     raise RuntimeError('NSIS CompanyName version resource is not Personal')
 print('Qizai 13.14 patch complete; UTF-8 NSIS and Personal publisher verified.')
