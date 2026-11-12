@@ -43,15 +43,13 @@ def extras(s):
     s=replace_once(s,'请小唐喝杯咖啡','请契仔喝杯咖啡')
     s=replace_once(s,'你的支持，陪小唐把它慢慢做好。','你的支持，陪契仔把它慢慢做好。')
     s=replace_once(s,'support-wechat-original.jpg','support-wechat-original.png')
-    s=replace_once(s,'[330.0,370.0,600.0]','[0.0,0.0,644.0]')
-    s=replace_once(s,'[200.0,660.0,860.0]','[0.0,0.0,797.0]')
+    s=replace_once(s,'[330.0,370.0,600.0]','[0.0,0.0,600.0]')
+    s=replace_once(s,'[200.0,660.0,860.0]','[0.0,0.0,600.0]')
     s=replace_once(s,'let pixels=((180.0*ctx.pixels_per_point()).ceil() as u32).clamp(180,600);','let pixels=((220.0*ctx.pixels_per_point()).ceil() as u32).clamp(220,600);')
-    s=s.replace('support-wechat-original.jpg','qizai-wechat-qr.png').replace('support-alipay-original.jpg','qizai-alipay-qr.png')
-    s=s.replace('[330.0,370.0,600.0]','[0.0,0.0,600.0]').replace('[200.0,660.0,860.0]','[0.0,0.0,600.0]')
+    s=s.replace('support-wechat-original.png','qizai-wechat-qr.png').replace('support-alipay-original.jpg','qizai-alipay-qr.png')
     s=s.replace('let side=ui.available_width().min(180.0);','let side=ui.available_width().min(220.0);')
     s=s.replace('include_bytes!("../assets/support/support-wechat-original.jpg").as_slice(),[330.0,370.0,600.0]','include_bytes!("../assets/support/qizai-wechat-qr.png").as_slice(),[0.0,0.0,600.0]')
     s=s.replace('include_bytes!("../assets/support/support-alipay-original.jpg").as_slice(),[200.0,660.0,860.0]','include_bytes!("../assets/support/qizai-alipay-qr.png").as_slice(),[0.0,0.0,600.0]')
-    s=replace_once(s,'let side=ui.available_width().min(180.0);','let side=ui.available_width().min(220.0);')
     return branding(s)
 
 DISABLED_UPDATES = r'''//! Qizai 13.14: update polling, notifications, downloads and installation removed.
