@@ -17,7 +17,9 @@ def edit(rel, fn):
     new=fn(old)
     if old==new: print('UNCHANGED',rel)
     else:
-        p.write_text(new,encoding='utf-8')
+        # NSIS source literals must be UTF-8 with BOM; otherwise the Windows runner's ACP can mojibake Chinese text.
+        output_encoding = 'utf-8-sig' if rel.as_posix() == 'installer/setup.nsi' else 'utf-8'
+        p.write_text(new,encoding=output_encoding)
         print('PATCHED',rel)
 
 def replace_once(s, before, after):
@@ -82,7 +84,9 @@ for p in sorted((SRC/'src').rglob('*.rs')):
 edit('Cargo.toml',lambda s:replace_once(s,'version = "0.6.63"','version = "13.14.0"').replace('岛仔：','七仔：'))
 def app_rc(s):
     s=branding(s).replace('daozai.exe','Qizai.exe')
-    return replace_once(replace_once(s,'FILEVERSION 0,6,63,0','FILEVERSION 13,14,0,0'),'PRODUCTVERSION 0,6,63,0','PRODUCTVERSION 13,14,0,0').replace('"0.6.63"','"13.14"')
+    s=replace_once(replace_once(s,'FILEVERSION 0,6,63,0','FILEVERSION 13,14,0,0'),'PRODUCTVERSION 0,6,63,0','PRODUCTVERSION 13,14,0,0').replace('"0.6.63"','"13.14"')
+    s=replace_once(s,'            VALUE "FileDescription", "七仔"','            VALUE "CompanyName", "个人"\n            VALUE "FileDescription", "七仔"')
+    return s
 edit('app.rc',app_rc)
 
 def installer(s):
@@ -90,6 +94,8 @@ def installer(s):
     s=s.replace('daozai.exe','Qizai.exe').replace('daozai-previous.exe','Qizai-previous.exe')
     s=replace_once(s,'VIProductVersion "${APP_VERSION}.0"','VIProductVersion "13.14.0.0"')
     s=s.replace('"${APP_VERSION}"','"13.14"').replace('v${APP_VERSION}','v13.14')
+    s=replace_once(s,'VIAddVersionKey /LANG=2052 "FileVersion" "13.14"','VIAddVersionKey /LANG=2052 "FileVersion" "13.14"\nVIAddVersionKey /LANG=2052 "CompanyName" "个人"')
+    s=replace_once(s,'WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "七仔"','WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "个人"')
     return s
 edit('installer/setup.nsi',installer)
 
@@ -121,4 +127,9 @@ for payload,filename,size in codes:
 assert 'ureq' not in (SRC/'src/updates.rs').read_text()
 assert '检查更新' not in (SRC/'src/extras.rs').read_text()
 assert (SRC/'THIRD_PARTY_NOTICES.txt').is_file()
-print('Qizai 13.14 patch complete; update code removed; QR images generated.')
+nsis_bytes=(SRC/'installer/setup.nsi').read_bytes()
+assert nsis_bytes.startswith(bytes([239,187,191])), 'NSIS script must be UTF-8 with BOM'
+nsis_text=nsis_bytes.decode('utf-8-sig')
+assert '"Publisher" "个人"' in nsis_text, 'Publisher metadata must be Personal'
+assert 'CompanyName", "个人"' in nsis_text, 'CompanyName metadata must be Personal'
+print('Qizai 13.14 patch complete; Unicode NSIS and Personal publisher verified.')
