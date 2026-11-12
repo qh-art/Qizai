@@ -128,8 +128,11 @@ assert 'ureq' not in (SRC/'src/updates.rs').read_text()
 assert '检查更新' not in (SRC/'src/extras.rs').read_text()
 assert (SRC/'THIRD_PARTY_NOTICES.txt').is_file()
 nsis_bytes=(SRC/'installer/setup.nsi').read_bytes()
-assert nsis_bytes.startswith(bytes([239,187,191])), 'NSIS script must be UTF-8 with BOM'
+if not nsis_bytes.startswith(bytes([239,187,191])):
+    raise RuntimeError('NSIS installer script is missing UTF-8 BOM')
 nsis_text=nsis_bytes.decode('utf-8-sig')
-assert '"Publisher" "个人"' in nsis_text, 'Publisher metadata must be Personal'
-assert 'CompanyName", "个人"' in nsis_text, 'CompanyName metadata must be Personal'
-print('Qizai 13.14 patch complete; Unicode NSIS and Personal publisher verified.')
+if '"Publisher" "个人"' not in nsis_text:
+    raise RuntimeError('NSIS Publisher registry value is not Personal')
+if 'CompanyName", "个人"' not in nsis_text:
+    raise RuntimeError('NSIS CompanyName version resource is not Personal')
+print('Qizai 13.14 patch complete; UTF-8 NSIS and Personal publisher verified.')
