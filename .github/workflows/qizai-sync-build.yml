@@ -75,8 +75,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           Set-Location private-bootstrap
-          robocopy ..\upstream . /MIR /XD .git .github\workflows
+          $qizaiWorkflow = Join-Path $env:TEMP "qizai-sync-build.yml"
+          Copy-Item .github/workflows/qizai-sync-build.yml $qizaiWorkflow -Force
+          robocopy ..\upstream . /MIR /XD .git
           if ($LASTEXITCODE -ge 8) { throw "Source tree mirror failed" }
+          Remove-Item .github/workflows -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force .github/workflows | Out-Null
+          Copy-Item $qizaiWorkflow .github/workflows/qizai-sync-build.yml -Force
           git config user.name "qh"
           git config user.email "qh@users.noreply.github.com"
           git remote set-url origin "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git"
