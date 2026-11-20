@@ -82,7 +82,7 @@ jobs:
           git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git"
           git add -A
           git commit -m "Sync latest upstream and apply Qizai 13.14 branding"
-          git push --force origin HEAD:main
+          git push --force --no-thin origin HEAD:main
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
