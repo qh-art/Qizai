@@ -75,10 +75,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           Set-Location upstream
-          git config user.name "qh"
-          git config user.email "qh@users.noreply.github.com"
           Remove-Item -Recurse -Force .git
           git init -b main
+          git config user.name "qh"
+          git config user.email "qh@users.noreply.github.com"
           git remote remove origin 2>$null
           git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git"
           git add -A
