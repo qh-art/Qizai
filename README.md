@@ -1,17 +1,15 @@
-# 七仔 Qizai 13.14 - Windows 私有构建项目
+# Qizai 13.14 — qh maintained
 
-本私有仓库用于根据上游 `Renly1994/xiaotang-daozai` 的 `v0.6.63` 源码重新编译七仔 Qizai 13.14。支持替换软件图标、名称、版本、作者支持文案、收款二维码，以及在源码层禁用检查更新、下载和安装更新。
+Private bootstrap repository for rebuilding the latest pinned upstream project as 七仔 Qizai 13.14.
 
-项目包含私人收款码信息，请保持 Private。构建产物仅在 GitHub Actions Artifacts 保存，不对外发布。
+- Maintainer / installer publisher: qh
+- Upstream repository: https://github.com/Renly1994/xiaotang-daozai
+- Pinned upstream commit: 657c8276804a697f3dd89d428f0f98ba78e55785
+- Custom patch: scripts/patch_qizai.py
+- Windows CI: .github/workflows/qizai-sync-build.yml
 
-最终目标：`Qizai-Setup-v13.14-x64.exe`。
+The workflow checks out the pinned upstream source, applies Qizai branding and compatibility changes, replaces this private repository's main branch with the patched complete source tree, then builds and uploads the Windows x64 installer.
 
-构建流程请查看 `.github/workflows/build-qizai.yml`。推送构建脚本后会自动触发 Windows 构建；安装包生成后仍需在实际 Windows 环境安装测试，并用微信、支付宝分别扫码核对账户。
+The legacy user data directory and installer registration identifiers are intentionally retained for compatibility. The MIT LICENSE and THIRD_PARTY_NOTICES from upstream are preserved; only old in-app promotional branding is removed.
 
-沿用上游项目 MIT 授权及第三方通知；修改 UI 的声明不影响保留必要许可文件。
-
-## 二维码资源说明
-
-构建脚本从原始二维码中识别出的支付内容重新生成 600×600 PNG 二维码。二维码内容与原始码一致，但图案、头像和装饰不保证与原图完全相同。构建前会完整解码 PNG 文件，避免截断图片进入安装包；运行时解码失败也会回退显示错误占位图，不再因 `expect` 直接崩溃。
-
-请在发布或分发前，用微信和支付宝分别扫描并确认收款账户归属正确。
+The workflow regenerates the QR PNGs from the exact WeChat and Alipay payment payloads and verifies their PNG integrity before building. Scan both after installation before distributing the package.

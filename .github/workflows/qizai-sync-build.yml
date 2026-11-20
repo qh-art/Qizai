@@ -1,0 +1,119 @@
+name: Qizai Sync and Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/patch_qizai.py"
+      - ".github/workflows/qizai-sync-build.yml"
+      - "assets/support/*.b64"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: qizai-main-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-and-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout private bootstrap
+        uses: actions/checkout@v4
+        with:
+          path: private-bootstrap
+          persist-credentials: false
+
+      - name: Checkout latest pinned upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: Renly1994/xiaotang-daozai
+          ref: 657c8276804a697f3dd89d428f0f98ba78e55785
+          path: upstream
+          persist-credentials: false
+
+      - name: Prepare Qizai assets and patch
+        shell: pwsh
+        run: |
+          Copy-Item private-bootstrap/scripts/patch_qizai.py upstream/scripts/patch_qizai.py -Force
+          New-Item -ItemType Directory -Force upstream/assets/support | Out-Null
+          Copy-Item private-bootstrap/assets/support/*.b64 upstream/assets/support/ -Force
+          python -m pip install --upgrade pillow qrcode
+          @'
+          import base64, io
+          from pathlib import Path
+          from PIL import Image
+          import qrcode
+          from qrcode.constants import ERROR_CORRECT_H
+          root = Path("upstream/assets/support")
+          payloads = {
+              "qizai-wechat-qr.png.b64": "wxp://f2f0cqRfGkfnrndk8NvfCO0nPk4ULRCq4QBbp--fEH_cR6qJ9WSHMAp_6CkWGEIVn3bb",
+              "qizai-alipay-qr.png.b64": "https://qr.alipay.com/fkx10029r55z6xgo1stg5a2",
+          }
+          for name, payload in payloads.items():
+              qr = qrcode.QRCode(error_correction=ERROR_CORRECT_H, box_size=8, border=4)
+              qr.add_data(payload)
+              qr.make(fit=True)
+              generated = qr.make_image(fill_color="black", back_color="white").convert("RGB")
+              canvas = Image.new("RGB", (320, 320), "white")
+              if generated.width > 320 or generated.height > 320:
+                  generated.thumbnail((320, 320), Image.Resampling.LANCZOS)
+              canvas.paste(generated, ((320-generated.width)//2, (320-generated.height)//2))
+              buf = io.BytesIO()
+              canvas.save(buf, format="PNG", optimize=True)
+              (root / name).write_text(base64.b64encode(buf.getvalue()).decode("ascii"), encoding="ascii")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "QR resource generation failed" }
+          python upstream/scripts/patch_qizai.py --root upstream --upstream-sha 657c8276804a697f3dd89d428f0f98ba78e55785
+          if ($LASTEXITCODE -ne 0) { throw "Qizai source patch failed" }
+
+      - name: Replace private repository contents with patched upstream source
+        shell: pwsh
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          Set-Location upstream
+          git config user.name "qh"
+          git config user.email "qh@users.noreply.github.com"
+          git init -b main
+          git remote remove origin 2>$null
+          git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/\${{ github.repository }}.git"
+          git add -A
+          git commit -m "Sync latest upstream and apply Qizai 13.14 branding"
+          git push --force origin HEAD:main
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build Qizai
+        shell: pwsh
+        run: |
+          cargo +stable-x86_64-pc-windows-msvc build --locked --release --bin qizai --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw "Rust build failed" }
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed" }
+
+      - name: Package installer
+        shell: pwsh
+        run: |
+          .\scripts\package.ps1 -SkipBuild -Executable .\target\x86_64-pc-windows-msvc\release\qizai.exe
+          if ($LASTEXITCODE -ne 0) { throw "Installer packaging failed" }
+
+      - name: Upload Qizai installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qizai-13.14-Windows-x64
+          path: |
+            dist/Qizai-Setup-v13.14.0-x64.exe
+            dist/Qizai-v13.14.0-windows-x64.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
