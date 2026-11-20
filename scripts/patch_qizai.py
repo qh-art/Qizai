@@ -41,7 +41,7 @@ def patch_ui(root):
 '''                            ui.label(egui::RichText::new("版本 13.14").size(13.0));''',"remove check-update UI and set version")
     once(p,
 '''                                if ui.button("收集诊断").clicked(){
-                                    // 另起 daozai.exe --collect-diagnostics：在新窗口里收集，诊断包保存到桌面并自动选中。
+                                    // 另起 `daozai.exe --collect-diagnostics`：在新窗口里收集，诊断包保存到桌面并自动选中。
                                     if crate::diagnostics_tool::launch().is_err(){self.say("无法启动诊断收集，请从开始菜单打开「收集岛仔诊断」");}
                                 }
 ''',"","remove collect diagnostics button")
