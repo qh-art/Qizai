@@ -74,16 +74,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          Set-Location upstream
-          Remove-Item -Recurse -Force .git
-          git init -b main
+          Set-Location private-bootstrap
+          robocopy ..\upstream . /MIR /XD .git .github\workflows
+          if ($LASTEXITCODE -ge 8) { throw "Source tree mirror failed" }
           git config user.name "qh"
           git config user.email "qh@users.noreply.github.com"
-          git remote remove origin 2>$null
-          git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git"
+          git remote set-url origin "https://x-access-token:$env:GH_TOKEN@github.com/${{ github.repository }}.git"
           git add -A
           git commit -m "Sync latest upstream and apply Qizai 13.14 branding"
-          git push --force --no-thin origin HEAD:main
+          git push --force origin HEAD:main
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -91,6 +90,7 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: Build Qizai
+        working-directory: private-bootstrap
         shell: pwsh
         run: |
           cargo +stable-x86_64-pc-windows-msvc build --locked --release --bin qizai --target x86_64-pc-windows-msvc
@@ -103,6 +103,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "NSIS installation failed" }
 
       - name: Package installer
+        working-directory: private-bootstrap
         shell: pwsh
         run: |
           .\scripts\package.ps1 -SkipBuild -Executable .\target\x86_64-pc-windows-msvc\release\qizai.exe
